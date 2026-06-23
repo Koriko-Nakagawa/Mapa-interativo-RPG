@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mapa Interativo de RPG</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#00ffcc">
+    <link rel="icon" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        html, body { width: 100%; height: 100%; display: flex; overflow: hidden; background: #111; color: #fff; }
+
+        #map { flex: 1 1 auto; min-width: 0; width: 100%; height: 100%; z-index: 1; }
+
+        /* Estilização dos Nomes das Áreas */
+        .texto-marcador {
+            display: inline-block;
+            color: #ffffff;
+            font-weight: bold;
+            font-size: 35px;
+            background: rgba(0, 0, 0, 0.55);
+            padding: 3px 10px;
+            border-radius: 6px;
+            text-shadow: 1px 1px 3px #000;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: transform 0.2s, color 0.2s, background 0.2s;
+        }
+        .texto-marcador:hover { transform: scale(1.1); color: #00ffcc; background: rgba(0, 0, 0, 0.75); }
+
+        .texto-marcador.bloqueado { color: #ffffff; background: rgba(80, 0, 0, 0.6); }
+        .texto-marcador.bloqueado:hover { color: #ff8080; background: rgba(80, 0, 0, 0.8); }
+
+        /* Customização do Tooltip (Hover) */
+        .custom-tooltip {
+            background: rgba(15, 15, 15, 0.95) !important;
+            border: 2px solid #00ffcc !important;
+            color: white !important;
+            border-radius: 8px;
+            padding: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.7);
+        }
+        .custom-tooltip.tooltip-bloqueado { border: 2px solid #ff4d4d !important; }
+        .tooltip-card img { width: 150px; border-radius: 4px; margin-top: 5px; display: block; }
+        .dificuldade { color: #ffcc00; font-weight: bold; }
+        .status-bloqueio { color: #ff4d4d; font-weight: bold; font-size: 12px; display: block; margin-top: 3px;}
+
+        /* Painel Lateral (Side Panel) */
+        #side-panel {
+            width: 0;
+            height: 100%;
+            background: #1a1a1a;
+            border-left: 0 solid #00ffcc;
+            transition: 0.3s ease;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            z-index: 10;
+        }
+        #side-panel.open { width: 400px; border-left: 3px solid #00ffcc; padding: 20px; }
+
+        /* Adaptação para telas de celular */
+        @media (max-width: 600px) {
+            #side-panel.open { width: 100%; position: fixed; right: 0; top: 0; }
+            .texto-marcador { font-size: 22px; padding: 2px 8px; }
+        }
+        .close-btn { align-self: flex-end; background: none; border: none; color: #aaa; font-size: 24px; cursor: pointer; }
+        .close-btn:hover { color: #fff; }
+        #panel-img { width: 100%; border-radius: 8px; margin: 15px 0; border: 1px solid #333; }
+
+        /* Área de Notas do Player */
+        .notes-section { margin-top: 20px; display: flex; flex-direction: column; flex-grow: 1; }
+        .notes-section textarea {
+            width: 100%;
+            height: 150px;
+            background: #252525;
+            border: 1px solid #444;
+            color: #fff;
+            padding: 10px;
+            border-radius: 6px;
+            resize: none;
+            margin-top: 8px;
+        }
+
+        /* ===== Modal de Senha (substitui o prompt()/alert() do navegador) ===== */
+        #lock-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.75);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+        #lock-overlay.open { display: flex; }
+
+        #lock-modal {
+            width: 340px;
+            background: #181818;
+            border: 2px solid #ff4d4d;
+            border-radius: 10px;
+            padding: 22px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.8);
+            animation: lock-pop 0.15s ease-out;
+        }
+        @keyframes lock-pop {
+            from { transform: scale(0.92); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        #lock-modal h3 {
+            color: #ff4d4d;
+            font-size: 15px;
+            letter-spacing: 1px;
+            margin-bottom: 4px;
+        }
+        #lock-modal p.lock-sub {
+            color: #aaa;
+            font-size: 13px;
+            margin-bottom: 16px;
+        }
+        #lock-modal p.lock-sub strong { color: #fff; }
+
+        #lock-input {
+            width: 100%;
+            background: #0e0e0e;
+            border: 1px solid #444;
+            color: #fff;
+            padding: 10px 12px;
+            border-radius: 6px;
+            font-size: 14px;
+            letter-spacing: 2px;
+        }
+        #lock-input:focus {
+            outline: none;
+            border-color: #ff4d4d;
+        }
+        #lock-input.shake {
+            animation: lock-shake 0.3s;
+            border-color: #ff4d4d;
+        }
+        @keyframes lock-shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-6px); }
+            75% { transform: translateX(6px); }
+        }
+
+        #lock-error {
+            color: #ff4d4d;
+            font-size: 12px;
+            margin-top: 8px;
+            min-height: 14px;
+        }
+
+        .lock-actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 18px;
+        }
+        .lock-actions button {
+            flex: 1;
+            padding: 9px 0;
+            border-radius: 6px;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 13px;
+            transition: opacity 0.15s;
+        }
+        .lock-actions button:hover { opacity: 0.85; }
+
+        #lock-confirm { background: #ff4d4d; color: #111; }
+        #lock-cancel { background: #2a2a2a; color: #ccc; }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+
+    <!-- Painel Lateral -->
+    <div id="side-panel">
+        <button class="close-btn" onclick="fecharPainel()">&times;</button>
+        <h2 id="panel-title">Nome do Lugar</h2>
+        <p><strong>Ameaça:</strong> <span id="panel-diff" class="dificuldade">Nível</span></p>
+        <img id="panel-img" src="" alt="Cenário">
+        <p id="panel-desc">Descrição...</p>
+
+        <div class="notes-section">
+            <label for="player-notes">📌 Anotações da Investigação:</label>
+            <textarea id="player-notes" placeholder="Digite pistas, códigos ou observações sobre esta área..."></textarea>
+        </div>
+    </div>
+
+    <!-- Modal de Senha (área bloqueada) -->
+    <div id="lock-overlay">
+        <div id="lock-modal">
+            <h3>🔒 SISTEMA TRANCADO</h3>
+            <p class="lock-sub">Digite a senha de acesso para <strong id="lock-area-nome">...</strong></p>
+            <input type="password" id="lock-input" placeholder="Senha de acesso" autocomplete="off">
+            <div id="lock-error"></div>
+            <div class="lock-actions">
+                <button id="lock-cancel">Cancelar</button>
+                <button id="lock-confirm">Acessar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // 1. Inicializa o mapa com sistema de coordenadas planas
+        const map = L.map('map', { crs: L.CRS.Simple, minZoom: -1, maxZoom: 2 });
+
+        // Coloque aqui a imagem do mapa da sua campanha
+        const urlImagemMapa = 'The_Zone_Map.png'; // Substitua pelo caminho da sua imagem
+        const dimensoesMapa = [[0, 0], [3672, 6529]]; // Altura, Largura em pixels
+
+        L.imageOverlay(urlImagemMapa, dimensoesMapa).addTo(map);
+        map.fitBounds(dimensoesMapa);
+
+        // Corrige bug em que o Leaflet calcula tamanho 0 antes do CSS estabilizar
+        setTimeout(() => {
+            map.invalidateSize();
+            map.fitBounds(dimensoesMapa);
+        }, 100);
+
+        // 2. Banco de dados com as suas 8 áreas reais da campanha
+        const areasrpg = {
+            "usina": {
+                nome: "Usina",
+                coordenadas: [3012, 1360],
+                dificuldade: "Risco: Insano",
+                imagem: "Usina.png",
+                descricao: "Vai fazer anos desde que a usina entrou em colapso. A radiação tomou conta de tudo. O local é um labirinto de corredores, um caixão de concreto e metal corroído."
+            },
+            "bairro": {
+                nome: "Bairro",
+                coordenadas: [3167, 2359],
+                dificuldade: "Risco: Baixo",
+                imagem: "Bairro.png",
+                descricao: "Zona residencial que parece abandonada às pressas. As casas estão em ruínas, mas ainda é possível encontrar suprimentos, mas com certeza não vai ser muito seguro."
+            },
+            "estacao": {
+                nome: "Estação",
+                coordenadas: [2342, 1652],
+                dificuldade: "Risco: Baixo",
+                imagem: "Estacao.png",
+                descricao: "Estação ferroviária, onde trens enferrujados ainda estão parados nos trilhos. O silêncio é perturbador, agora scavengers tomaram conta do local, mas é possível encontrar itens úteis entre os vagões abandonados."
+            },
+            "centro": {
+                nome: "Centro",
+                coordenadas: [2818, 3273],
+                dificuldade: "Risco: Alto",
+                imagem: "Centro.png",
+                descricao: "O coração comercial. Prédios altos bloqueiam a visão e o perigo pode vir de qualquer janela. Mantenha a cabeça baixa e os olhos abertos para qualquer movimento suspeito. O local é um verdadeiro buraco cheio de armadilhas improvisadas."
+            },
+            "fabrica": {
+                nome: "Fábrica",
+                coordenadas: [1044, 4670],
+                dificuldade: "Risco: Moderado",
+                imagem: "Fabrica.png",
+                descricao: "Linhas de montagem enferrujadas e maquinário pesado. Um lugar decadente, mas que pode conter peças valiosas. Cuidado com o piso instável e os scavs que se escondem nas sombras. Qualquer passo em falso pode resultar em um acidente ou um encontro indesejado."
+            },
+            "floresta_vermelha": {
+                nome: "Floresta Vermelha",
+                coordenadas: [2030, 3324],
+                dificuldade: "Risco Moderado",
+                imagem: "Floresta.png",
+                descricao: "A vegetação aqui sofreu mutações severas, assumindo uma coloração carmesim assustadora. Ainda há restos de acampamentos e postos de caçada com itens úteis. NÃO SIGA OS ASSOVIOS."
+            },
+
+            // ÁREAS BLOQUEADAS POR SENHA
+            "complexo": {
+                nome: "Complexo",
+                coordenadas: [542, 2650],
+                dificuldade: "Risco: Extremo",
+                imagem: "Complexo.png",
+                descricao: "O Complexo de segurança máxima. Aqui estão guardados os equipamentos, armas, veículos e segredos que apenas os milicianos têm acesso. Qualquer tentativa de invasão será punida com a morte.",
+                senha: "IwaSb0rN1n4meRiCA" // Defina a senha que quiser aqui
+            },
+            "laboratorio": {
+                nome: "Laboratório",
+                coordenadas: [2472, 6006],
+                dificuldade: "Risco: ???",
+                imagem: "Lab.png",
+                descricao: "O centro de pesquisas biológicas. Dizem que é um lugar assustador, outros falam que é uma mina de ouro. De qualquer forma, o acesso é extremamente restrito e protegido por um sistema de segurança avançado. A BioCharter deve ter se dispersado depois do acidente, mas ainda é possível encontrar seus funcionários... ou o que restou deles.",
+                senha: "Fr4nC1sc0" // Defina a senha que quiser aqui
+            }
+        };
+
+        // 3. Função para renderizar os marcadores no mapa
+        Object.keys(areasrpg).forEach(id => {
+            atualizarMarcadorNoMapa(id);
+        });
+
+        function atualizarMarcadorNoMapa(id) {
+            const area = areasrpg[id];
+
+            const estaDesbloqueado = !area.senha || localStorage.getItem(`desbloqueado_${id}`) === "true";
+
+            if (area.marcadorInstancia) {
+                map.removeLayer(area.marcadorInstancia);
+            }
+
+            let classesCss = 'texto-marcador';
+            if (!estaDesbloqueado) {
+                classesCss += ' bloqueado';
+            }
+
+            const textoHtml = !estaDesbloqueado ? `🔒 ${area.nome}` : area.nome;
+
+            // Mede o texto antes de criar o ícone, para centralizar exatamente sobre a coordenada
+            const medidor = document.createElement('div');
+            medidor.className = classesCss;
+            medidor.style.position = 'absolute';
+            medidor.style.visibility = 'hidden';
+            medidor.style.whiteSpace = 'nowrap';
+            medidor.innerHTML = textoHtml;
+            document.body.appendChild(medidor);
+            const largura = medidor.offsetWidth;
+            const altura = medidor.offsetHeight;
+            document.body.removeChild(medidor);
+
+            const textoIcone = L.divIcon({
+                className: classesCss,
+                html: textoHtml,
+                iconSize: [largura, altura],
+                iconAnchor: [largura / 2, altura / 2]
+            });
+
+            const marcador = L.marker(area.coordenadas, { icon: textoIcone }).addTo(map);
+            area.marcadorInstancia = marcador;
+
+            let conteudoTooltip = "";
+            let classeTooltip = "custom-tooltip";
+
+            if (estaDesbloqueado) {
+                conteudoTooltip = `
+                    <div class="tooltip-card">
+                        <strong>${area.nome}</strong><br>
+                        <span class="dificuldade">⚠️ ${area.dificuldade}</span>
+                        <img src="${area.imagem}">
+                    </div>
+                `;
+            } else {
+                classeTooltip += " tooltip-bloqueado";
+                conteudoTooltip = `
+                    <div class="tooltip-card">
+                        <strong>${area.nome}</strong>
+                        <span class="status-bloqueio">❌ ACESSO RESTRITO</span>
+                        <small style="color:#aaa;">Clique para inserir a chave de acesso.</small>
+                    </div>
+                `;
+            }
+
+            marcador.bindTooltip(conteudoTooltip, {
+                className: classeTooltip,
+                direction: 'top',
+                opacity: 0.95
+            });
+
+            marcador.on('click', () => {
+                if (estaDesbloqueado) {
+                    abrirPainel(id);
+                } else {
+                    abrirModalSenha(id);
+                }
+            });
+        }
+
+        // 4. Modal de senha embutido (substitui prompt()/alert())
+        const lockOverlay = document.getElementById('lock-overlay');
+        const lockInput = document.getElementById('lock-input');
+        const lockError = document.getElementById('lock-error');
+        const lockAreaNome = document.getElementById('lock-area-nome');
+        const lockConfirm = document.getElementById('lock-confirm');
+        const lockCancel = document.getElementById('lock-cancel');
+
+        let idAreaTrancada = null;
+
+        function abrirModalSenha(id) {
+            idAreaTrancada = id;
+            const area = areasrpg[id];
+
+            lockAreaNome.textContent = area.nome;
+            lockInput.value = "";
+            lockError.textContent = "";
+            lockInput.classList.remove('shake');
+
+            lockOverlay.classList.add('open');
+            setTimeout(() => lockInput.focus(), 50);
+        }
+
+        function fecharModalSenha() {
+            lockOverlay.classList.remove('open');
+            idAreaTrancada = null;
+        }
+
+        function confirmarSenha() {
+            if (!idAreaTrancada) return;
+            const area = areasrpg[idAreaTrancada];
+            const tentativa = lockInput.value.trim();
+
+            if (tentativa.toLowerCase() === area.senha.toLowerCase()) {
+                localStorage.setItem(`desbloqueado_${idAreaTrancada}`, "true");
+                const idDesbloqueado = idAreaTrancada;
+
+                fecharModalSenha();
+                atualizarMarcadorNoMapa(idDesbloqueado);
+                abrirPainel(idDesbloqueado);
+            } else {
+                lockError.textContent = "❌ Código incorreto. Acesso negado.";
+                lockInput.classList.remove('shake');
+                // força reinício da animação
+                void lockInput.offsetWidth;
+                lockInput.classList.add('shake');
+                lockInput.value = "";
+                lockInput.focus();
+            }
+        }
+
+        lockConfirm.addEventListener('click', confirmarSenha);
+        lockCancel.addEventListener('click', fecharModalSenha);
+        lockInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') confirmarSenha();
+            if (e.key === 'Escape') fecharModalSenha();
+        });
+        lockOverlay.addEventListener('click', (e) => {
+            if (e.target === lockOverlay) fecharModalSenha();
+        });
+
+        // 5. Controle do Painel Lateral
+        let areaAtualId = null;
+
+        function abrirPainel(id) {
+            salvarNotasAtuais();
+
+            areaAtualId = id;
+            const area = areasrpg[id];
+
+            document.getElementById('panel-title').innerText = area.nome;
+            document.getElementById('panel-diff').innerText = area.dificuldade;
+            document.getElementById('panel-img').src = area.imagem;
+            document.getElementById('panel-desc').innerText = area.descricao;
+
+            const notasSalvas = localStorage.getItem(`nota_rpg_${id}`) || "";
+            document.getElementById('player-notes').value = notasSalvas;
+
+            document.getElementById('side-panel').classList.add('open');
+        }
+
+        function fecharPainel() {
+            salvarNotasAtuais();
+            document.getElementById('side-panel').classList.remove('open');
+        }
+
+        function salvarNotasAtuais() {
+            if (areaAtualId) {
+                const textoNota = document.getElementById('player-notes').value;
+                localStorage.setItem(`nota_rpg_${areaAtualId}`, textoNota);
+            }
+        }
+
+        document.getElementById('player-notes').addEventListener('input', salvarNotasAtuais);
+
+        // Registra o service worker, necessário para instalar como app no celular
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').catch(err => console.log('Falha ao registrar service worker:', err));
+        }
+    </script>
+</body>
+</html>
